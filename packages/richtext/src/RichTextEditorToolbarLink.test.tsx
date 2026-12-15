@@ -455,4 +455,95 @@ describe('RichTextEditorToolbar link popover', () => {
       ]),
     );
   });
+
+  /**
+   * jsdom gives a Range no geometry at all, so the measurement reads a
+   * stand-in: the rectangles a wrapped selection reports, and the empty list
+   * a caret reports.
+   */
+  function stubClientRects(rects: DOMRect[]): () => void {
+    const prototype = Range.prototype as Partial<Range>;
+    const had = 'getClientRects' in prototype;
+    const original = prototype.getClientRects;
+    prototype.getClientRects = function (this: Range) {
+      const list = this.collapsed ? [] : rects.slice();
+      return Object.assign(list, {
+        item: (index: number) => list[index] ?? null,
+      }) as unknown as DOMRectList;
+    };
+    return () => {
+      if (had) {
+        prototype.getClientRects = original;
+      } else {
+        delete prototype.getClientRects;
+      }
+    };
+  }
+
+  it('marks the text it will link while the URL field holds the selection', async () => {
+    const restore = stubClientRects([
+      new DOMRect(40, 120, 160, 20),
+      new DOMRect(16, 140, 72, 20),
+    ]);
+
+    try {
+      const editor = await renderEditor();
+      await seed(editor);
+      await openFromLinkButton();
+
+      const marks = Array.from(
+        document.querySelectorAll('[data-astryx-link-selection-mark]'),
+      );
+      expect(marks).toHaveLength(2);
+      // A dynamic style sets the geometry as custom properties on the
+      // element, in the order the style declares them: top, left, width,
+      // height.
+      const geometry = marks.map(
+        mark => (mark.getAttribute('style') ?? '').match(/-?[\d.]+px/g) ?? [],
+      );
+      expect(geometry).toEqual([
+        ['120px', '40px', '160px', '20px'],
+        ['140px', '16px', '72px', '20px'],
+      ]);
+      // Decoration only: it takes no presses and no place in the tree a
+      // screen reader walks.
+      expect(getComputedStyle(marks[0]).pointerEvents).toBe('none');
+      expect(marks[0]).toHaveAttribute('aria-hidden', 'true');
+
+      fireEvent.click(screen.getByRole('button', {name: 'Cancel', ...h}));
+
+      await waitFor(() =>
+        expect(
+          document.querySelectorAll('[data-astryx-link-selection-mark]'),
+        ).toHaveLength(0),
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  it('marks nothing at a caret, which has no text to link', async () => {
+    const restore = stubClientRects([new DOMRect(40, 120, 160, 20)]);
+
+    try {
+      const editor = await renderEditor();
+      await seed(editor);
+      act(() => {
+        editor.update(
+          () => {
+            $getSelection()?.getNodes()[0]?.selectEnd();
+          },
+          {discrete: true},
+        );
+      });
+      await act(async () => {});
+      await openFromLinkButton();
+
+      expect(
+        document.querySelectorAll('[data-astryx-link-selection-mark]'),
+      ).toHaveLength(0);
+    } finally {
+      restore();
+    }
+  });
 });

@@ -97,6 +97,7 @@ Consumer migration instructions belong in consumer docs and release notes.
 | FR4 | Apply and Cancel draw the shared `check` and `close` icons, so a theme restyles them through `icons`. Remove draws fixed component artwork. The form adds no `richtext:*` icon key.                                                                                                                           | `spec:AST-087` FR11; `architecture:icon-resolution-and-component-slots` INV10 |
 | FR5 | The popover is at most 320 px wide and never wider than the viewport's gutters, so at phone width the field and its buttons stay on one row inside the screen.                                                                                                                                                | Current behavior                                                              |
 | FR6 | The URL field starts empty with the `example.com` placeholder, asks touch screens for a URL keyboard, marks no spelling, and takes focus as the popover opens. A URL that cannot be linked shows an error under the field and keeps focus there.                                                              | Current behavior                                                              |
+| FR7 | While the popover is open, the editor marks the text the address will link, measured as the popover opened. The marks are decoration: they take no presses and are hidden from assistive technology, and they close with the popover. A caret has no text to link, so it gets no mark.                        | Current behavior                                                              |
 
 ## Accessibility contract
 
@@ -129,6 +130,7 @@ Consumer migration instructions belong in consumer docs and release notes.
 | FR4      | `RichTextEditorToolbarLink.test.tsx` shared-icon case                                                                                     | default icons, registered `check`/`close` | A new `richtext:*` key, or Apply and Cancel ignoring the shared icons, fails. | —             |
 | FR6      | `RichTextEditorToolbarLink.test.tsx` field and refused-URL cases                                                                          | empty, refused                            | Missing native hints, or focus leaving the field on a refused URL, fails.     | —             |
 | FR2, FR5 | Evidence gap: no automated test asserts placement or width; real-browser screenshots at desktop and 390 px support them.                  | desktop, phone width                      | —                                                                             | —             |
+| FR7      | `RichTextEditorToolbarLink.test.tsx` selection-mark and caret cases                                                                       | a selection over two lines, a caret       | No mark while the field has focus, or a mark left behind on close, fails.     | —             |
 
 ## Decision log
 
