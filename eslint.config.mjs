@@ -354,7 +354,7 @@ export default defineConfig(
   },
   // Core's internal subpaths (`@astryxdesign/core/internal/*`) and its
   // gesture, motion and touch-support source are for Core and Lab. Charts
-  // may import the one internal subpath that the next block allows.
+  // may import the internal subpaths that the next block allows.
   {
     files: ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'],
     ignores: ['packages/core/**', 'packages/lab/**', '**/dist/**'],
@@ -368,8 +368,9 @@ export default defineConfig(
   // Charts reads the calendar that Core resolves, the one its date
   // components show, from Core's calendar entry. It registers its contexts
   // through Core's shared-context helper, so a swizzled copy and the package
-  // share them, and keeps latest-value refs through Core's committed-ref hook
-  // (architecture:react-component-runtime INV3).
+  // share them, keeps latest-value refs through Core's committed-ref hook
+  // (architecture:react-component-runtime INV3), and shows a shortened axis
+  // title in full in the truncation tooltip that Core's Text uses.
   {
     files: ['packages/charts/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'],
     ignores: ['**/dist/**'],
@@ -384,6 +385,7 @@ export default defineConfig(
             '@astryxdesign/core/internal/calendar-system',
             '@astryxdesign/core/internal/shared-context',
             '@astryxdesign/core/internal/committed-ref',
+            '@astryxdesign/core/internal/line-clamp',
           ],
         },
       ],
