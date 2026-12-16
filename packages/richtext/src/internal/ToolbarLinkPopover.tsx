@@ -8,7 +8,8 @@
  *   useTranslator, linkEditing's toLinkHref, and linkForm's LinkForm.
  * @output Exports useToolbarLink, the link popover's state and actions for an
  *   editor, ToolbarLinkPopover, the non-modal popover that holds the URL
- *   form, and isInsertLink, the Cmd/Ctrl+K test.
+ *   form and the mark over the text being linked, and isInsertLink, the
+ *   Cmd/Ctrl+K test.
  * @position Internal to @astryxdesign/richtext; the package entry exports
  *   none of it. A toolbar holds one link popover, anchored to its own Link
  *   button, so every Link button opens the same form with the same rules.
@@ -19,10 +20,16 @@
  */
 
 import {useCallback, useEffect, useRef, useState, type RefObject} from 'react';
+import * as stylex from '@stylexjs/stylex';
 import {mergeRegister} from '@lexical/utils';
 import {TOGGLE_LINK_COMMAND, $isLinkNode, $createLinkNode} from '@lexical/link';
 import {Popover} from '@astryxdesign/core/Popover';
 import {useTranslator} from '@astryxdesign/core/i18n';
+import {
+  linkSelectionMark,
+  linkSelectionMarkAt,
+  linkSelectionMarkProps,
+} from '../privateAttributes/linkSelectionMark.stylex';
 import {
   SELECTION_CHANGE_COMMAND,
   COMMAND_PRIORITY_CRITICAL,
@@ -64,6 +71,14 @@ interface LinkContext {
 /** Room for a typical address beside the link form's icon buttons. */
 const LINK_POPOVER_WIDTH = 320;
 
+/** One rectangle of the selected text, in viewport coordinates. */
+export interface SelectionRect {
+  readonly top: number;
+  readonly left: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** The link popover's state and actions for one editor. */
 export interface ToolbarLink {
   /** Whether the popover is open. */
@@ -74,6 +89,11 @@ export interface ToolbarLink {
   readonly url: string;
   /** The message for an address the rules refused, or empty. */
   readonly error: string;
+  /**
+   * The rectangles of the text the address will link, measured as the
+   * popover opened. Empty at a caret, and while the popover is closed.
+   */
+  readonly selectionRects: readonly SelectionRect[];
   /**
    * Opens the popover for the selection. With `promptForUrl`, asks it
    * instead, or unlinks a selection that is in a link.
@@ -118,6 +138,9 @@ export function useToolbarLink(
   const [isEditing, setIsEditing] = useState(false);
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
+  const [selectionRects, setSelectionRects] = useState<
+    readonly SelectionRect[]
+  >([]);
 
   // The popover acts on the last range selection. So a press that moved the
   // editor's selection first still links the words that were selected.
@@ -176,6 +199,31 @@ export function useToolbarLink(
     editor.update(() => {
       $setSelection(savedSelection.clone());
     });
+  }, [editor]);
+
+  // The page's selection, read while the editor still holds it: a press on
+  // the Link button does not move it, and the URL field takes it only after
+  // the popover opens.
+  const measureSelectionRects = useCallback((): readonly SelectionRect[] => {
+    const root = editor.getRootElement();
+    const selection = root?.ownerDocument.defaultView?.getSelection();
+    if (root == null || selection == null || selection.rangeCount === 0) {
+      return [];
+    }
+    const range = selection.getRangeAt(0);
+    if (!root.contains(range.commonAncestorContainer)) {
+      return [];
+    }
+    // jsdom gives a Range no geometry, so a consumer's tests reach this with
+    // no rectangles to read.
+    return Array.from(range.getClientRects?.() ?? [])
+      .filter(rect => rect.width > 0 && rect.height > 0)
+      .map(rect => ({
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      }));
   }, [editor]);
 
   const applyLinkValue = useCallback(
@@ -250,6 +298,7 @@ export function useToolbarLink(
     );
     setIsEditing(context.isLink);
     setError('');
+    setSelectionRects(measureSelectionRects());
     // Cmd/Ctrl+K can open the form while the Link button is scrolled out of
     // view, in the page or in the toolbar's own row. Bring it back so the
     // popover opens beside it.
@@ -262,6 +311,7 @@ export function useToolbarLink(
     applyLinkValue,
     buttonRef,
     editor,
+    measureSelectionRects,
     promptForUrl,
     readLinkContext,
     restoreLinkSelection,
@@ -270,6 +320,7 @@ export function useToolbarLink(
   const close = useCallback(() => {
     setIsOpen(false);
     setError('');
+    setSelectionRects([]);
   }, []);
 
   // The popover reports its own opening (a press on the Link button) and its
@@ -324,6 +375,7 @@ export function useToolbarLink(
     isEditing,
     url,
     error,
+    selectionRects,
     toggle,
     onOpenChange,
     onUrlChange,
@@ -334,7 +386,8 @@ export function useToolbarLink(
 }
 
 /**
- * The non-modal popover a Link button opens, holding the URL form. It anchors
+ * The non-modal popover a Link button opens, holding the URL form, and the
+ * marks over the text the address will link. It anchors
  * to `anchorRef`, an element around the button that a press never scales,
  * and finds the button inside it: it sets the button's popup state and opens
  * on a press of it. Render it beside the toolbar that holds the button, not
@@ -353,40 +406,49 @@ export function ToolbarLinkPopover({
 }) {
   const t = useTranslator();
   return (
-    <Popover
-      anchorRef={anchorRef as RefObject<HTMLElement>}
-      label={
-        link.isEditing
-          ? t('@astryx.richTextEditor.link.editTitle')
-          : t('@astryx.richTextEditor.link.insertTitle')
-      }
-      isOpen={link.isOpen}
-      onOpenChange={link.onOpenChange}
-      isModal={false}
-      // Popover's focus entry focuses the URL field, the form's first
-      // control. Cancel is its close control.
-      hasCloseButton={false}
-      // Above the toolbar, so the popover does not cover the editor's
-      // first lines, where the linked words often are. It flips below
-      // only when there is no room above.
-      placement="above"
-      alignment="start"
-      width={LINK_POPOVER_WIDTH}
-      padding={2}
-      content={
-        link.isOpen ? (
-          <LinkForm
-            url={link.url}
-            error={link.error}
-            isEditing={link.isEditing}
-            size={size}
-            onUrlChange={link.onUrlChange}
-            onApply={link.apply}
-            onRemove={link.remove}
-            onCancel={link.cancel}
-          />
-        ) : null
-      }
-    />
+    <>
+      {link.selectionRects.map(rect => (
+        <div
+          key={`${rect.top},${rect.left},${rect.width},${rect.height}`}
+          {...linkSelectionMarkProps}
+          {...stylex.props(linkSelectionMark, linkSelectionMarkAt(rect))}
+        />
+      ))}
+      <Popover
+        anchorRef={anchorRef as RefObject<HTMLElement>}
+        label={
+          link.isEditing
+            ? t('@astryx.richTextEditor.link.editTitle')
+            : t('@astryx.richTextEditor.link.insertTitle')
+        }
+        isOpen={link.isOpen}
+        onOpenChange={link.onOpenChange}
+        isModal={false}
+        // Popover's focus entry focuses the URL field, the form's first
+        // control. Cancel is its close control.
+        hasCloseButton={false}
+        // Above the toolbar, so the popover does not cover the editor's
+        // first lines, where the linked words often are. It flips below
+        // only when there is no room above.
+        placement="above"
+        alignment="start"
+        width={LINK_POPOVER_WIDTH}
+        padding={2}
+        content={
+          link.isOpen ? (
+            <LinkForm
+              url={link.url}
+              error={link.error}
+              isEditing={link.isEditing}
+              size={size}
+              onUrlChange={link.onUrlChange}
+              onApply={link.apply}
+              onRemove={link.remove}
+              onCancel={link.cancel}
+            />
+          ) : null
+        }
+      />
+    </>
   );
 }
