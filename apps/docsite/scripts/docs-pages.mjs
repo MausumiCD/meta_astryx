@@ -40,10 +40,45 @@ export const GUIDE_NAMESPACE_PAGES = new Map();
  * Nested namespaces that have a page of their own instead of a part of their
  * root namespace's page, by root. The root page leaves each one out, and each
  * one is a full page at its route's slug, with `parent` set to the root page's
- * slug so the sidebar shows it under that page.
+ * slug so the sidebar shows it under that page, in the order listed here.
  * @type {Map<string, string[]>}
  */
-export const NESTED_NAMESPACE_PAGES = new Map();
+export const NESTED_NAMESPACE_PAGES = new Map([
+  [
+    'visualization',
+    [
+      'visualization/chart-types',
+      'visualization/layout-and-interactions',
+      'visualization/foundations',
+      'visualization/accessibility',
+      'visualization/references',
+    ],
+  ],
+]);
+
+/**
+ * Older slugs of a nested namespace's page (NESTED_NAMESPACE_PAGES), by its
+ * route, which redirect to it: the Chart types page was
+ * `visualization/chart-types-and-anatomy` while it also held the anatomy
+ * guidance.
+ * @type {Map<string, string[]>}
+ */
+export const NESTED_PAGE_ALIASES = new Map([
+  ['visualization/chart-types', ['visualization-chart-types-and-anatomy']],
+  ['visualization/foundations', ['visualization-styling']],
+]);
+
+// A website name can differ from the CLI namespace without changing CLI routes.
+const PAGE_SLUGS = new Map([
+  ['visualization', 'data-visualization'],
+  ['visualization/chart-types', 'data-visualization-chart-types'],
+  [
+    'visualization/layout-and-interactions',
+    'data-visualization-layout-and-interactions',
+  ],
+  ['visualization/foundations', 'data-visualization-styling'],
+  ['visualization/accessibility', 'data-visualization-accessibility'],
+]);
 
 /**
  * Pages the sidebar shows under another page, child slug to parent slug. The
@@ -75,8 +110,12 @@ export const ROOT_PAGE_ALIASES = new Map([
  * Older guide slugs of a root namespace, from before its guides moved there:
  * the integration guides were `cli/integrations/…` (/docs/cli-integrations-…)
  * before `authoring` took them, and the Writing docs page and one older alias
- * pointed into them. Each opens where its guide's new slug does.
- * @type {Map<string, {prefix: string, pages: Record<string, string>}>}
+ * pointed into them. The data-colors guide sat directly under `visualization`
+ * before Foundations held it. The choose-a-chart and chart-anatomy guides sat
+ * under Chart types before the root page held them, and the chart types guide
+ * was `visualization/chart-types-and-anatomy/chart-types`. Each opens where its
+ * guide's new slug does, on the root page or on a nested namespace's page.
+ * @type {Map<string, {prefix?: string, pages: Record<string, string>}>}
  */
 export const MOVED_GUIDE_SLUGS = new Map([
   [
@@ -90,11 +129,26 @@ export const MOVED_GUIDE_SLUGS = new Map([
       },
     },
   ],
+  [
+    'visualization',
+    {
+      pages: {
+        'visualization-data-colors-in-renderers':
+          'visualization-foundations-data-colors-in-renderers',
+        'visualization-chart-types-and-anatomy-choose-a-chart':
+          'visualization-choose-a-chart',
+        'visualization-chart-types-and-anatomy-chart-anatomy':
+          'visualization-chart-anatomy',
+        'visualization-chart-types-and-anatomy-chart-types':
+          'visualization-chart-types-common-chart-types',
+      },
+    },
+  ],
 ]);
 
 /**
  * Redirects for a root namespace's older guide slugs (MOVED_GUIDE_SLUGS),
- * read off the redirects its page made for the guides' new slugs.
+ * read off the redirects its pages made for the guides' new slugs.
  * @param {string} root
  * @param {Record<string, string>} redirects the page's redirects
  * @returns {Record<string, string>}
@@ -105,7 +159,7 @@ export function movedGuideRedirects(root, redirects) {
   /** @type {Record<string, string>} */
   const out = {};
   for (const [slug, href] of Object.entries(redirects)) {
-    if (slug.startsWith(`${root}-`)) {
+    if (moved.prefix && slug.startsWith(`${root}-`)) {
       out[`${moved.prefix}-${slug.slice(root.length + 1)}`] = href;
     }
   }
@@ -132,13 +186,13 @@ export const MERGED_TOPICS = new Map([
 export const DATA_ONLY_TOPICS = new Map([['token-tables', 'tokens']]);
 
 /**
- * Anchor ids of a page's sections, the way ReferenceDocView's outline builds
- * them: the slug of each title, numbered on repeats, with heading blocks
- * taking their own ids in between.
+ * Anchor ids of a page's sections and heading blocks, in page order, the way
+ * ReferenceDocView's outline builds them: the slug of each title, numbered on
+ * repeats.
  * @param {Array<{title: string, content?: Array<{type?: string, text?: string}>}>} sections
- * @returns {string[]}
+ * @returns {Array<{section: number, block: number | null, id: string}>}
  */
-export function sectionAnchors(sections) {
+export function outlineAnchors(sections) {
   const seen = new Map();
   const unique = (value, fallback) => {
     const base =
@@ -151,15 +205,91 @@ export function sectionAnchors(sections) {
     seen.set(base, count + 1);
     return count === 0 ? base : `${base}-${count + 1}`;
   };
-  return sections.map(section => {
+  const anchors = [];
+  sections.forEach((section, index) => {
     const id = unique(section.title, 'section');
-    for (const block of section.content ?? []) {
+    anchors.push({section: index, block: null, id});
+    (section.content ?? []).forEach((block, blockIndex) => {
       if (block?.type === 'heading' && block.text) {
-        unique(`${section.title} ${block.text}`, `${id}-heading`);
+        anchors.push({
+          section: index,
+          block: blockIndex,
+          id: unique(`${section.title} ${block.text}`, `${id}-heading`),
+        });
       }
-    }
-    return id;
+    });
   });
+  return anchors;
+}
+
+/**
+ * Anchor ids of a page's sections, as outlineAnchors builds them.
+ * @param {Array<{title: string, content?: Array<{type?: string, text?: string}>}>} sections
+ * @returns {string[]}
+ */
+export function sectionAnchors(sections) {
+  return outlineAnchors(sections)
+    .filter(anchor => anchor.block === null)
+    .map(anchor => anchor.id);
+}
+
+/**
+ * Guides that moved to another page, by the slug of the page that held them,
+ * with their routes now. Each guide opened its old page, or followed the
+ * guides listed before it there, and its sections keep their titles, so each
+ * keeps its anchors. A saved link to one of their sections on the old page
+ * (/docs/<old page>#<anchor>) opens the same section on the new page. The
+ * browser does this, because a server redirect never receives the anchor.
+ * When the old page's slug itself changed, the key is its new slug: the old
+ * slug redirects there, and the browser keeps the anchor across that redirect.
+ * The data-colors guide moved from the root page to Styling; the
+ * choose-a-chart and chart-anatomy guides moved from Chart types (then
+ * /docs/visualization-chart-types-and-anatomy) to the root page.
+ * @type {Map<string, string[]>}
+ */
+export const MOVED_GUIDE_ANCHORS = new Map([
+  [
+    'data-visualization',
+    ['visualization/foundations/data-colors-in-renderers'],
+  ],
+  [
+    'data-visualization-chart-types',
+    ['visualization/choose-a-chart', 'visualization/chart-anatomy'],
+  ],
+]);
+
+/**
+ * Where each old anchor of a moved guide opens: its anchor as the guide's
+ * own outline builds it, to the same section on the page that holds the guide
+ * now. That is its anchor on the old page when no title before it on that
+ * page repeats one of its titles.
+ * @param {Array<{title: string, content?: any[]}>} guideSections
+ * @param {{topic: string, sections: any[]}} page the page that holds the guide
+ * @param {string} firstAnchor the anchor where the guide starts on that page
+ * @returns {Record<string, string>}
+ */
+export function movedAnchorRedirects(guideSections, page, firstAnchor) {
+  const before = outlineAnchors(guideSections);
+  const now = outlineAnchors(page.sections);
+  const start = now.find(
+    anchor => anchor.block === null && anchor.id === firstAnchor,
+  )?.section;
+  if (start == null) {
+    throw new Error(
+      `docs: "${firstAnchor}" is not a section of /docs/${page.topic}.`,
+    );
+  }
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const anchor of before) {
+    const moved = now.find(
+      candidate =>
+        candidate.section === anchor.section + start &&
+        candidate.block === anchor.block,
+    );
+    if (moved) out[anchor.id] = `/docs/${page.topic}#${moved.id}`;
+  }
+  return out;
 }
 
 /** A docs-tree route as a site slug: `layout/scaffold` is `layout-scaffold`. */
@@ -179,6 +309,277 @@ export function withoutResolvedTokens(sections) {
       return authored;
     }),
   }));
+}
+
+// Some visualization links lead to a tab or section of a guide. Map those
+// destinations here so the authored docs can keep using CLI doc identities.
+const VISUALIZATION_GUIDE_HREFS = new Map(
+  Object.entries({
+    'Chart types': '/docs/data-visualization-chart-types',
+    'Layout & interactions': '/docs/data-visualization-layout-and-interactions',
+    Styling: '/docs/data-visualization-styling',
+    Accessibility: '/docs/data-visualization-accessibility',
+    'Bar chart': '/docs/data-visualization-chart-types#bar-charts',
+    'Diverging bar chart':
+      '/docs/data-visualization-chart-types#example-diverging-bar-chart',
+    'Stacked bar chart':
+      '/docs/data-visualization-chart-types#bar-charts-stacked-bar-chart',
+    'Grouped bar chart':
+      '/docs/data-visualization-chart-types#bar-charts-grouped-bar-chart',
+    'Line chart': '/docs/data-visualization-chart-types#line-charts',
+    'Stacked area chart':
+      '/docs/data-visualization-chart-types#example-stacked-area-chart',
+    'Scatter chart': '/docs/data-visualization-chart-types#scatter-charts',
+    'Scatter chart with points spread sideways':
+      '/docs/data-visualization-chart-types#example-distribution-chart',
+    'A confidence band around a line or error bars on bars or points':
+      '/docs/data-visualization-chart-types#combining-marks-annotations',
+    'A reference line or reference range':
+      '/docs/data-visualization-chart-types#combining-marks-annotations',
+    'Bars and a line on one y scale':
+      '/docs/data-visualization-chart-types#combining-marks-bars-and-lines-on-one-y-scale',
+    'Two aligned charts that share the x-axis':
+      '/docs/data-visualization-layout-and-interactions?tab=guidelines#compare-related-charts',
+    'Streaming line chart':
+      '/docs/data-visualization-layout-and-interactions?tab=guidelines#states-live-and-updating-data',
+    'assign colors that stay consistent':
+      '/docs/data-visualization-styling?tab=implementation#assign-colors-to-series',
+    'how to provide a text alternative':
+      '/docs/data-visualization-accessibility#data-table-and-text-alternative',
+    'axis and gridline styling guidance':
+      '/docs/data-visualization-styling?tab=guidelines#chart-styling-axes-and-gridlines',
+    'make room for labels':
+      '/docs/data-visualization-layout-and-interactions?tab=guidelines#layout-responsiveness-labels-and-available-space',
+    'how to style reference marks':
+      '/docs/data-visualization-styling?tab=guidelines#chart-styling-chart-marks',
+    'how to use sequential colors':
+      '/docs/data-visualization-styling?tab=guidelines#color-sets-sequential',
+    'legend styling guidance':
+      '/docs/data-visualization-styling?tab=guidelines#chart-styling-legends',
+    'hover styling guidance':
+      '/docs/data-visualization-styling?tab=guidelines#chart-styling-tooltips',
+    'how to style and label reference marks':
+      '/docs/data-visualization-styling?tab=guidelines#chart-styling-chart-marks',
+    'bar styling guidance':
+      '/docs/data-visualization-styling?tab=guidelines#chart-styling-chart-marks',
+    'area styling guidance':
+      '/docs/data-visualization-styling?tab=guidelines#chart-styling-chart-marks',
+    'align two charts on the same x-axis':
+      '/docs/data-visualization-layout-and-interactions?tab=guidelines#compare-related-charts',
+  }),
+);
+
+// Reference guides may live on a tab rather than on a page of their own.
+const VISUALIZATION_LINK_LABELS = new Map([
+  ['visualization', 'Data visualization'],
+  ['visualization/chart-types', 'Chart types'],
+  ['visualization/layout-and-interactions', 'Layout & interactions'],
+  ['visualization/foundations', 'Styling'],
+  ['visualization/accessibility', 'Accessibility'],
+  ['visualization/references', 'Token reference'],
+  ['visualization/references/chart-categorical-colors', 'Categorical colors'],
+  ['visualization/references/chart-sequential-colors', 'Sequential colors'],
+  ['visualization/references/chart-diverging-colors', 'Diverging colors'],
+  ['visualization/foundations/chart-color-guidance', 'Styling'],
+  [
+    'visualization/foundations/data-colors-in-renderers',
+    'Renderer color setup',
+  ],
+  [
+    'visualization/layout-and-interactions/layout-and-interactions-about',
+    'Layout & interactions',
+  ],
+  [
+    'visualization/accessibility/chart-motion-and-display-modes',
+    'Motion and display modes',
+  ],
+]);
+
+/**
+ * Project resolved cross-references to the site's current page and tab.
+ * @param {string} text
+ * @param {Record<string, string>} redirects
+ * @param {Set<string>} pageSlugs
+ */
+export function visualizationPageLinks(text, redirects, pageSlugs) {
+  /** @param {string} route */
+  const target = route => {
+    const slug = routeSlug(route);
+    const href =
+      redirects[slug] ?? (pageSlugs.has(slug) ? `/docs/${slug}` : null);
+    if (!href) return null;
+    if (route === 'visualization/foundations/data-colors-in-renderers') {
+      return '/docs/data-visualization-styling?tab=implementation#choose-how-your-chart-renderer-reads-data-colors';
+    }
+    return href;
+  };
+  const command =
+    '(?:astryx|npx @astryxdesign/cli) docs (visualization(?:/[\\w-]+)*)';
+  return text
+    .replace(
+      new RegExp('\\*\\*([^*]+)\\*\\* \\(see `' + command + '`\\)', 'g'),
+      (match, label, route) => {
+        const href = VISUALIZATION_GUIDE_HREFS.get(label) ?? target(route);
+        return href ? `[${label}](${href})` : match;
+      },
+    )
+    .replace(
+      new RegExp('the text spacing values in `' + command + '`', 'g'),
+      (match, route) =>
+        route === 'visualization/accessibility/chart-motion-and-display-modes'
+          ? 'the text spacing values in [Zoom, reflow, and text settings](/docs/data-visualization-accessibility#zoom-reflow-and-text-settings)'
+          : match,
+    )
+    .replace(new RegExp('`' + command + '`', 'g'), (match, route) => {
+      const href = target(route);
+      const label = VISUALIZATION_LINK_LABELS.get(route);
+      return label && href ? `[${label}](${href})` : match;
+    });
+}
+
+const STYLING_GUIDELINES = '/docs/data-visualization-styling?tab=guidelines';
+const STYLING_IMPLEMENTATION =
+  '/docs/data-visualization-styling?tab=implementation';
+
+const RENDERER_SECTION_LINKS = new Map([
+  ['Color SVG charts with dataVars', 'color-svg-charts-with-datavars'],
+  [
+    'Color SVG charts with raw CSS variables and prebuilt CSS',
+    'color-svg-charts-with-raw-css-variables-and-prebuilt-css',
+  ],
+  [
+    'Color Canvas charts in light and dark mode',
+    'color-canvas-charts-in-light-and-dark-mode',
+  ],
+  [
+    'Give configuration-driven renderers resolved colors',
+    'give-configuration-driven-renderers-resolved-colors',
+  ],
+]);
+
+/** Link the section names the CLI describes in prose without web routes.
+ * @param {string} text
+ */
+export function visualizationStylingLinks(text) {
+  return text
+    .replaceAll(
+      '`tokens-data`',
+      '[Data Visualization Tokens](/docs/tokens#data-visualization-tokens)',
+    )
+    .replaceAll(
+      '`styling-overview`',
+      '[Styling overview](/docs/styling-overview)',
+    )
+    .replaceAll(
+      '`non-css-processing`',
+      '[Non-CSS Processing](/docs/styling-libraries#non-css-processing)',
+    )
+    .replaceAll(
+      '`author-a-theme`',
+      '[Custom themes](/docs/theme#custom-themes)',
+    )
+    .replaceAll(
+      '`data-colors-in-renderers`',
+      `[Renderer color setup](${STYLING_IMPLEMENTATION}#choose-how-your-chart-renderer-reads-data-colors)`,
+    )
+    .replace(
+      'the Style a Recharts chart with theme tokens example',
+      `the [Build a themed Recharts bar chart example](${STYLING_IMPLEMENTATION}#style-a-recharts-chart-with-theme-tokens-build-a-themed-recharts-bar-chart)`,
+    )
+    .replace(
+      /\b(categorical|sequential|diverging) colors: \[\w+ colors\]\((\/docs\/data-visualization-styling\?tab=tokens#\1)\)/g,
+      '[$1 colors]($2)',
+    )
+    .replace(
+      'yellow–orange–red multi-hue ramp in [Sequential colors](/docs/data-visualization-styling?tab=tokens#sequential)',
+      '[yellow–orange–red multi-hue ramp](/docs/data-visualization-styling?tab=tokens#sequential-yellow-orange-red)',
+    )
+    .replaceAll(
+      'Use your own colors, in this guide,',
+      `[Use your own colors](${STYLING_IMPLEMENTATION}#use-your-own-colors)`,
+    )
+    .replaceAll(
+      'Assign colors to numeric ranges, in this guide',
+      `[Assign colors to numeric ranges](${STYLING_IMPLEMENTATION}#assign-colors-to-numeric-ranges)`,
+    )
+    .replaceAll(
+      'Typography, under Chart styling',
+      `[Typography](${STYLING_GUIDELINES}#chart-styling-typography)`,
+    )
+    .replaceAll(
+      'Corner radius limits, under Chart styling',
+      `[Corner radius limits](${STYLING_GUIDELINES}#chart-styling-corner-radius-limits)`,
+    )
+    .replaceAll(
+      'Style a Recharts chart with theme tokens, in this guide,',
+      `[Style a Recharts chart with theme tokens](${STYLING_IMPLEMENTATION}#style-a-recharts-chart-with-theme-tokens)`,
+    )
+    .replaceAll(
+      'Chart styling, in this guide:',
+      `[Chart styling](${STYLING_GUIDELINES}#chart-styling):`,
+    )
+    .replace(
+      'See Color sets and Chart styling in [Styling](/docs/data-visualization-styling#use-theme-colors-in-charts)',
+      `See [Color sets](${STYLING_GUIDELINES}#color-sets) and [Chart styling](${STYLING_GUIDELINES}#chart-styling)`,
+    )
+    .replace(
+      'in the renderer guide.',
+      `in [Give configuration-driven renderers resolved colors](${STYLING_IMPLEMENTATION}#give-configuration-driven-renderers-resolved-colors).`,
+    )
+    .replace(
+      'Data content in [Layout & interactions](/docs/data-visualization-layout-and-interactions#layout-responsiveness)',
+      '[Data content](/docs/data-visualization-layout-and-interactions?tab=guidelines#data-content) in Layout & interactions',
+    );
+}
+
+/** @param {any[]} sections */
+export function linkVisualizationSectionTables(sections) {
+  const choices = new Set(['Categorical', 'Sequential', 'Diverging']);
+  return sections.map(section => {
+    if (
+      section.id !== 'guidelines-color-sets' &&
+      section.id !== 'choose-a-path'
+    ) {
+      return section;
+    }
+    return {
+      ...section,
+      content: section.content.map(block => {
+        if (block.type !== 'table') return block;
+        if (
+          section.id === 'guidelines-color-sets' &&
+          block.headers.length === 2 &&
+          block.headers[1] === 'Use'
+        ) {
+          return {
+            ...block,
+            rows: block.rows.map(([question, label]) => [
+              question,
+              choices.has(label)
+                ? `[${label}](#color-sets-${label.toLowerCase()})`
+                : label,
+            ]),
+          };
+        }
+        if (section.id === 'choose-a-path' && block.headers[2] === 'Section') {
+          return {
+            ...block,
+            rows: block.rows.map(([model, approach, label]) => {
+              const anchor = RENDERER_SECTION_LINKS.get(label);
+              return [
+                model,
+                approach,
+                anchor
+                  ? `[${label}](${STYLING_IMPLEMENTATION}#${anchor})`
+                  : label,
+              ];
+            }),
+          };
+        }
+        return block;
+      }),
+    };
+  });
 }
 
 /**
@@ -329,8 +730,8 @@ export async function namespacePage(readDocs, route, options = {}) {
 /**
  * The pages of a root namespace: its own page without its nested namespaces
  * that have a page of their own, and one page for each of those, marked with
- * the root page as its `parent`. A namespace with no guide below it has no
- * page.
+ * the root page as its `parent`, whose older slugs (NESTED_PAGE_ALIASES)
+ * redirect to it. A namespace with no guide below it has no page.
  * @param {(topic?: string, section?: string, options?: object) => Promise<any>} readDocs
  * @param {string} root
  * @param {{aliases?: string[], nested?: string[]}} [options] older slugs of
@@ -344,14 +745,21 @@ export async function rootNamespacePages(readDocs, root, options = {}) {
     nested: nestedRoutes = NESTED_NAMESPACE_PAGES.get(root) ?? [],
   } = options;
   const rootPage = await namespacePage(readDocs, root, {
+    slug: PAGE_SLUGS.get(root) ?? root,
     aliases,
     except: nestedRoutes,
   });
   const nested = [];
-  for (const route of nestedRoutes) {
-    const page = await namespacePage(readDocs, route, {slug: routeSlug(route)});
+  for (const [sidebarOrder, route] of nestedRoutes.entries()) {
+    const page = await namespacePage(readDocs, route, {
+      slug: PAGE_SLUGS.get(route) ?? routeSlug(route),
+      aliases: NESTED_PAGE_ALIASES.get(route) ?? [],
+    });
     if (!page) continue;
-    if (rootPage) page.page.parent = rootPage.page.topic;
+    if (rootPage) {
+      page.page.parent = rootPage.page.topic;
+      page.page.sidebarOrder = sidebarOrder;
+    }
     nested.push(page);
   }
   return {root: rootPage, nested};
@@ -421,4 +829,58 @@ export function mergeFlatTopics(topics) {
     redirects[topic] = `/docs/${host}`;
   }
   return {topics: topics.filter(topic => !dropped.has(topic.topic)), redirects};
+}
+
+/** Project the CLI token guides into the Styling page. */
+export function mergeVisualizationTokenReference(pages, redirects) {
+  const host = pages.find(page => page.topic === 'data-visualization-styling');
+  const reference = pages.find(
+    page => page.topic === 'visualization-references',
+  );
+  if (
+    !host ||
+    !reference ||
+    !host.sections.some(section => section.id === 'guidelines-chart-styling')
+  )
+    return {pages, redirects};
+  const referenceColorTarget =
+    '/docs/data-visualization-styling?tab=guidelines#chart-styling-chart-marks';
+  const destination = '/docs/data-visualization-styling?tab=tokens';
+  const moved = {
+    ...redirects,
+    'visualization-references': destination,
+    // The Reference guide is gone; its color is described under Chart marks.
+    'visualization-references-chart-reference-colors': referenceColorTarget,
+  };
+  for (const [slug, href] of Object.entries(redirects)) {
+    if (!href.startsWith('/docs/visualization-references#')) continue;
+    const anchor = href.split('#')[1];
+    moved[slug] = destination + '#' + anchor;
+  }
+  for (const [guide, anchor] of [
+    ['surface', 'chart-surface'],
+    ['typography', 'typography'],
+    ['axes-and-gridlines', 'axes-and-gridlines'],
+    ['marks', 'chart-marks'],
+    ['legends', 'legends'],
+    ['tooltips', 'tooltips'],
+    ['annotations', 'annotations'],
+  ]) {
+    moved[`visualization-references-chart-${guide}-tokens`] =
+      `/docs/data-visualization-styling?tab=guidelines#chart-styling-${anchor}`;
+  }
+  const sections = reference.sections.map(section => ({
+    ...section,
+    id: 'tokens-' + section.id,
+  }));
+  return {
+    pages: pages
+      .filter(page => page !== reference)
+      .map(page =>
+        page === host
+          ? {...page, sections: [...host.sections, ...sections]}
+          : page,
+      ),
+    redirects: moved,
+  };
 }

@@ -10,6 +10,7 @@ import {
   rootNamespacePages,
   sectionAnchors,
   withCliCommands,
+  visualizationPageLinks,
 } from '../../scripts/docs-pages.mjs';
 import {buildOutline} from '../components/docs/docOutline';
 import {
@@ -469,5 +470,190 @@ describe('CLI commands on docsite pages', () => {
         code: 'npx @astryxdesign/cli integration verify',
       }),
     );
+  });
+});
+
+describe('visualization guide links', () => {
+  it('uses the destination tab and readable labels for visualization cross-references', () => {
+    const host = '/docs/data-visualization-styling?tab=tokens';
+    const pages = new Set(['data-visualization-chart-types']);
+    const redirects = {'visualization-references': host};
+    expect(
+      visualizationPageLinks(
+        '`npx @astryxdesign/cli docs visualization/references` shows the colors.',
+        redirects,
+        pages,
+      ),
+    ).toBe(`[Token reference](${host}) shows the colors.`);
+    expect(
+      visualizationPageLinks(
+        '**Line chart** (see `astryx docs visualization/chart-types/common-chart-types`)',
+        redirects,
+        pages,
+      ),
+    ).toBe('[Line chart](/docs/data-visualization-chart-types#line-charts)');
+    expect(
+      visualizationPageLinks(
+        '`astryx docs visualization/references --full`',
+        redirects,
+        pages,
+      ),
+    ).toBe('`astryx docs visualization/references --full`');
+  });
+
+  it('links audited references to precise destinations and leaves renderer headings unchanged', () => {
+    const bySlug = (slug: string) =>
+      docTopics.find(page => page.topic === slug);
+    expect(JSON.stringify(bySlug('data-visualization')?.sections)).toContain(
+      '[Two aligned charts that share the x-axis](/docs/data-visualization-layout-and-interactions?tab=guidelines#compare-related-charts)',
+    );
+    expect(
+      JSON.stringify(bySlug('data-visualization-accessibility')?.sections),
+    ).toContain(
+      '[Zoom, reflow, and text settings](/docs/data-visualization-accessibility#zoom-reflow-and-text-settings)',
+    );
+    const styling = bySlug('data-visualization-styling');
+    const chooser = styling?.sections.find(
+      section => section.id === 'choose-a-path',
+    );
+    const table = chooser?.content.find(block => block.type === 'table');
+    expect(table?.rows?.map(row => row[2])).toEqual([
+      '[Color SVG charts with dataVars](/docs/data-visualization-styling?tab=implementation#color-svg-charts-with-datavars)',
+      '[Color SVG charts with raw CSS variables and prebuilt CSS](/docs/data-visualization-styling?tab=implementation#color-svg-charts-with-raw-css-variables-and-prebuilt-css)',
+      '[Color Canvas charts in light and dark mode](/docs/data-visualization-styling?tab=implementation#color-canvas-charts-in-light-and-dark-mode)',
+      '[Give configuration-driven renderers resolved colors](/docs/data-visualization-styling?tab=implementation#give-configuration-driven-renderers-resolved-colors)',
+      '',
+    ]);
+    expect(buildOutline(styling?.sections ?? []).sectionIds).toContain(
+      'color-svg-charts-with-datavars',
+    );
+    expect(JSON.stringify(styling?.sections)).toContain(
+      '[Data Visualization Tokens](/docs/tokens#data-visualization-tokens)',
+    );
+  });
+
+  it('links named Styling references to real headings in the destination tabs', () => {
+    const styling = docTopics.find(
+      topic => topic.topic === 'data-visualization-styling',
+    );
+    const layout = docTopics.find(
+      topic => topic.topic === 'data-visualization-layout-and-interactions',
+    );
+    const blocks = JSON.stringify(styling?.sections);
+    for (const [label, href] of [
+      [
+        'Use your own colors',
+        '/docs/data-visualization-styling?tab=implementation#use-your-own-colors',
+      ],
+      [
+        'Assign colors to numeric ranges',
+        '/docs/data-visualization-styling?tab=implementation#assign-colors-to-numeric-ranges',
+      ],
+      [
+        'Typography',
+        '/docs/data-visualization-styling?tab=guidelines#chart-styling-typography',
+      ],
+      [
+        'Corner radius limits',
+        '/docs/data-visualization-styling?tab=guidelines#chart-styling-corner-radius-limits',
+      ],
+      [
+        'Style a Recharts chart with theme tokens',
+        '/docs/data-visualization-styling?tab=implementation#style-a-recharts-chart-with-theme-tokens',
+      ],
+      [
+        'Color sets',
+        '/docs/data-visualization-styling?tab=guidelines#color-sets',
+      ],
+      [
+        'Chart styling',
+        '/docs/data-visualization-styling?tab=guidelines#chart-styling',
+      ],
+      [
+        'Give configuration-driven renderers resolved colors',
+        '/docs/data-visualization-styling?tab=implementation#give-configuration-driven-renderers-resolved-colors',
+      ],
+      [
+        'Data content',
+        '/docs/data-visualization-layout-and-interactions?tab=guidelines#data-content',
+      ],
+    ]) {
+      expect(blocks).toContain(`[${label}](${href})`);
+      const url = new URL(href, 'https://example.com');
+      const tab = url.searchParams.get('tab');
+      const page = url.pathname.endsWith('data-visualization-styling')
+        ? styling
+        : layout;
+      const sections = page?.sections.filter(section =>
+        tab === 'implementation'
+          ? !section.id?.startsWith('guidelines-') &&
+            !section.id?.startsWith('tokens-')
+          : section.id?.startsWith('guidelines-'),
+      );
+      expect(
+        buildOutline(sections ?? []).outline.map(item => item.id),
+      ).toContain(url.hash.slice(1));
+    }
+  });
+
+  it('links palette names in place without repeating the label', () => {
+    const styling = docTopics.find(
+      topic => topic.topic === 'data-visualization-styling',
+    );
+    const colorSets = styling?.sections.find(
+      section => section.id === 'guidelines-color-sets',
+    );
+    const prose = colorSets?.content
+      .filter(block => block.type === 'prose')
+      .map(block => block.text);
+    for (const palette of ['categorical', 'sequential', 'diverging']) {
+      expect(prose).toContain(
+        `**Color:** Use the [${palette} colors](/docs/data-visualization-styling?tab=tokens#${palette}).`,
+      );
+    }
+    const ramp = 'sequential-yellow-orange-red';
+    expect(prose).toContain(
+      `**Color:** Use the [yellow–orange–red multi-hue ramp](/docs/data-visualization-styling?tab=tokens#${ramp}).`,
+    );
+    const tokenSections =
+      styling?.sections.filter(section => section.id?.startsWith('tokens-')) ??
+      [];
+    expect(buildOutline(tokenSections).outline.map(item => item.id)).toContain(
+      ramp,
+    );
+  });
+
+  it('links each color set choice to its heading and puts the heatmap under Sequential', () => {
+    const page = docTopics.find(
+      topic => topic.topic === 'data-visualization-styling',
+    );
+    const section = page?.sections.find(
+      section => section.id === 'guidelines-color-sets',
+    );
+    const choices = section?.content.find(
+      block => block.type === 'table' && block.headers?.[1] === 'Use',
+    );
+    expect(choices?.rows?.map(row => row[1])).toEqual([
+      '[Categorical](#color-sets-categorical)',
+      '[Sequential](#color-sets-sequential)',
+      '[Diverging](#color-sets-diverging)',
+    ]);
+    const blocks = section?.content ?? [];
+    const heading = (text: string) =>
+      blocks.findIndex(
+        block => block.type === 'heading' && block.text === text,
+      );
+    const ramp = heading('Multi-hue ramps');
+    const example = heading('Online orders by day and time of day');
+    expect(ramp).toBeGreaterThan(heading('Sequential'));
+    expect(example).toBeGreaterThan(ramp);
+    expect(example).toBeLessThan(heading('Diverging'));
+    expect(heading('Heatmap')).toBe(-1);
+    expect(heading('Store sales by state')).toBe(-1);
+    const {blockIds} = buildOutline([section!]);
+    for (const choice of choices?.rows ?? []) {
+      const fragment = /#([^)]*)/.exec(choice[1])?.[1];
+      expect([...blockIds.values()]).toContain(fragment);
+    }
   });
 });
