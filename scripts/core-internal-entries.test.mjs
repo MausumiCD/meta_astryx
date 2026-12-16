@@ -28,6 +28,7 @@ const RULE = '@astryx/no-core-internal-import';
 const CALENDAR = '@astryxdesign/core/internal/calendar-system';
 const SHARED_CONTEXT = '@astryxdesign/core/internal/shared-context';
 const COMMITTED_REF = '@astryxdesign/core/internal/committed-ref';
+const LINE_CLAMP = '@astryxdesign/core/internal/line-clamp';
 
 /** The rule's setting as the repository's config resolves it for `file`. */
 async function settingAt(file) {
@@ -68,11 +69,11 @@ describe('core internal entries in lint', () => {
     expect(await settingAt('apps/docsite/src/Example.tsx')).toEqual([2]);
   });
 
-  it('are refused in Charts, except its calendar, shared-context and committed-ref entries', async () => {
+  it('are refused in Charts, except its calendar, shared-context, committed-ref and line-clamp entries', async () => {
     const file = 'packages/charts/src/Example.tsx';
     expect(await settingAt(file)).toEqual([
       2,
-      {allow: [CALENDAR, SHARED_CONTEXT, COMMITTED_REF]},
+      {allow: [CALENDAR, SHARED_CONTEXT, COMMITTED_REF, LINE_CLAMP]},
     ]);
     const reported = await reportedAt(
       file,
@@ -80,6 +81,7 @@ describe('core internal entries in lint', () => {
         `import {useCalendarSystem} from '${CALENDAR}';`,
         `import {createSharedContext} from '${SHARED_CONTEXT}';`,
         `import {useCommittedRef} from '${COMMITTED_REF}';`,
+        `import {TruncationTooltip} from '${LINE_CLAMP}';`,
         `import {useReorderSession} from '@astryxdesign/core/internal/reorder';`,
         `import {touch} from '@astryxdesign/core/internal/touch';`,
         `import {spring} from '@astryxdesign/core/motion';`,
