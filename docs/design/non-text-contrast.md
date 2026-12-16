@@ -113,8 +113,9 @@ block that, so it does not have to reach the non-text threshold itself.
 - **DR5 — Evidence names what it measured.** Non-text contrast evidence MUST
   name the exact component, state, or graphic part; its adjacent colors; the
   treatment under review; the independent cue and its measured contrast, when
-  DR3 is used; and the visual or manual evidence layer. Where the treatment
-  and its adjacent colors are theme tokens, the evidence MUST include a scripted
+  DR3 is used; and the visual or manual evidence layer. An exception applies
+  only to the control, state, mode, and surface covered by that evidence. Where
+  the treatment and its adjacent colors are theme tokens, the evidence MUST include a scripted
   test that computes their contrast in each mode and state it names. For a
   treatment exempted under DR3, the scripted check verifies the independent
   cue's applicable threshold; it does not impose 3:1 on the exempted treatment.
