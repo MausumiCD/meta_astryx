@@ -58,8 +58,13 @@ block that, so it does not have to reach the non-text threshold itself.
   does not establish that a border is necessary. A label's presence alone is
   not an exemption: the review confirms that it identifies the control, not
   merely describes the surrounding content. A hidden accessible name supplies
-  no visible cue. Focus, selection, and checked state are reviewed separately;
-  text that names a control does not necessarily identify its state.
+  no visible cue. Check the boundary the control actually displays in the
+  current state and mode, including default, error, warning, and success.
+  A visible status border can identify the field without a second outline.
+  Focus, selection, checked state, and status are reviewed separately from
+  identification; a cue that identifies a field does not necessarily identify
+  its state. A border that does not change when focus moves does not, by
+  itself, show keyboard focus.
 - **DR7 — The chosen visible cue can carry selection.** Selection may be
   conveyed by a checkmark, radio dot, changed state icon, font-weight change,
   explicit state text, or another clear visual cue. A font-weight change
