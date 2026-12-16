@@ -22,6 +22,7 @@
  */
 
 import {levenshteinDistance} from '../../../foundation/text/string-utils.mjs';
+import {quoteCommandArgument} from '../../../foundation/env/package-manager.mjs';
 import {scoreQuery} from '../../search/_score.mjs';
 import {
   phraseWords,
@@ -302,6 +303,38 @@ export function answersAny(packages, query, {items = [], type}) {
 }
 
 /**
+ * The search filters as the flags that set them, or none when none is set.
+ * @param {string | undefined} type
+ * @param {'installed' | 'available' | undefined} only
+ * @returns {string[]}
+ */
+function filterFlags(type, only) {
+  return [
+    type == null ? null : `--type ${type}`,
+    only ? `--${only}` : null,
+  ].filter(s => s != null);
+}
+
+/**
+ * The filters that rule out every match of `words`, when the query matches
+ * without them: `--installed`/`--available` alone, or `--type` alone, when
+ * dropping that one brings a match back, or else both. Null when no filter is
+ * set or the query matches nothing even without them.
+ * @param {SearchItem[]} items
+ * @param {ReturnType<typeof queryOf>} words
+ * @param {{type?: string, only?: 'installed' | 'available'}} filters
+ * @returns {{type?: string, only?: 'installed' | 'available'} | null}
+ */
+function rulingFilters(items, words, {type, only}) {
+  if (type == null && only == null) return null;
+  if (only != null && rankItems(items, words, {type}).length > 0) return {only};
+  if (type != null && rankItems(items, words, {only}).length > 0) return {type};
+  if (type != null && only != null && rankItems(items, words, {}).length > 0)
+    return {type, only};
+  return null;
+}
+
+/**
  * Every installed component, as an item search ranks.
  * @param {Array<{name: string, components: string[]}>} packages
  * @returns {SearchItem[]}
@@ -379,8 +412,44 @@ export async function search(packages, query, opts) {
     };
   }
 
-  // Fuzzy fallback over installed components.
-  const fuzzyMatches = installedComponents
+  // The query matches, but only items that --type or --installed/--available
+  // rule out: name the filters that do, not a miss in every package, and
+  // suggest the search without them, keeping any filter that does not.
+  const ruling = rulingFilters([...installedComponents, ...items], words, {
+    type,
+    only,
+  });
+  if (ruling) {
+    const ruled = filterFlags(ruling.type, ruling.only).join(' and ');
+    const kept = filterFlags(
+      ruling.type == null ? type : undefined,
+      ruling.only == null ? only : undefined,
+    );
+    const argument = quoteCommandArgument(query);
+    // A query that starts with `-` goes after `--`, so it is not read as an
+    // option.
+    const args = query.startsWith('-')
+      ? [...kept, '--', argument]
+      : [argument, ...kept];
+    throw new AstryxError(
+      `"${query}" is ruled out by ${ruled}`,
+      [
+        {
+          name: ['astryx discover', ...args].join(' '),
+          reason: `without ${ruled}`,
+        },
+      ],
+      ERROR_CODES.ERR_NOT_FOUND,
+    );
+  }
+
+  // Fuzzy fallback over installed components. Honor the same type and only
+  // filters as rankItems(), because these entries are all installed components.
+  const fuzzyCandidates =
+    (type == null || type === 'component') && only !== 'available'
+      ? installedComponents
+      : [];
+  const fuzzyMatches = fuzzyCandidates
     .map(entry => ({
       ...entry,
       distance: levenshteinDistance(lower, entry.name.toLowerCase()),
