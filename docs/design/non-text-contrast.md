@@ -58,8 +58,13 @@ block that, so it does not have to reach the non-text threshold itself.
   does not establish that a border is necessary. A label's presence alone is
   not an exemption: the review confirms that it identifies the control, not
   merely describes the surrounding content. A hidden accessible name supplies
-  no visible cue. Focus, selection, and checked state are reviewed separately;
-  text that names a control does not necessarily identify its state.
+  no visible cue. Check the boundary the control actually displays in the
+  current state and mode, including default, error, warning, and success.
+  A visible status border can identify the field without a second outline.
+  Focus, selection, checked state, and status are reviewed separately from
+  identification; a cue that identifies a field does not necessarily identify
+  its state. A border that does not change when focus moves does not, by
+  itself, show keyboard focus.
 - **DR7 — The chosen visible cue can carry selection.** Selection may be
   conveyed by a checkmark, radio dot, changed state icon, font-weight change,
   explicit state text, or another clear visual cue. A font-weight change
@@ -108,8 +113,9 @@ block that, so it does not have to reach the non-text threshold itself.
 - **DR5 — Evidence names what it measured.** Non-text contrast evidence MUST
   name the exact component, state, or graphic part; its adjacent colors; the
   treatment under review; the independent cue and its measured contrast, when
-  DR3 is used; and the visual or manual evidence layer. Where the treatment
-  and its adjacent colors are theme tokens, the evidence MUST include a scripted
+  DR3 is used; and the visual or manual evidence layer. An exception applies
+  only to the control, state, mode, and surface covered by that evidence. Where
+  the treatment and its adjacent colors are theme tokens, the evidence MUST include a scripted
   test that computes their contrast in each mode and state it names. For a
   treatment exempted under DR3, the scripted check verifies the independent
   cue's applicable threshold; it does not impose 3:1 on the exempted treatment.
